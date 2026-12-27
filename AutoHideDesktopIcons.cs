@@ -74,12 +74,12 @@ namespace AutoHideDesktopIcons
     }
 
     /// <summary>
-    /// 在桌面空白处右键菜单里加入 “显示/隐藏桌面图标” 一键切换项（写入 HKCU，无需管理员权限）。
+    /// 在桌面空白处右键菜单里加入 “显示/隐藏桌面图标” 一级菜单项（写入 HKCU，无需管理员权限）。
     /// </summary>
     internal static class DesktopContextMenu
     {
         private const string ShellKeyPath = @"Software\Classes\DesktopBackground\Shell\AutoHideDesktopIcons";
-        private const string MenuText = "显示/隐藏桌面图标（一键切换）";
+        private const string MenuText = "显示/隐藏桌面图标";
 
         public static void EnsureInstalled()
         {
@@ -90,7 +90,7 @@ namespace AutoHideDesktopIcons
                 {
                     if (root == null) return;
 
-                    // 清理旧版二级菜单（shell\show、shell\hide、SubCommands），升级为一级菜单一键切换
+                    // 清理旧版二级菜单（shell\show、shell\hide、SubCommands），保持一级菜单直接切换
                     root.DeleteSubKeyTree("shell", false);
                     root.DeleteValue("SubCommands", false);
 
