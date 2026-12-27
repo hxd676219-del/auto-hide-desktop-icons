@@ -13,9 +13,10 @@ if (-not $csc) {
 }
 
 $source = Join-Path $PSScriptRoot "AutoHideDesktopIcons.cs"
+$icon = Join-Path $PSScriptRoot "eye.ico"
 $output = Join-Path $PSScriptRoot "AutoHideDesktopIcons.exe"
 
-& $csc /nologo /target:winexe /codepage:65001 /optimize+ /out:$output `
+& $csc /nologo /target:winexe /codepage:65001 /optimize+ /win32icon:$icon /out:$output `
     /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll $source
 
 if ($LASTEXITCODE -eq 0) {

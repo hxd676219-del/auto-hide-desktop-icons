@@ -35,37 +35,87 @@ namespace AutoHideDesktopIcons
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new TrayForm());
+                DesktopContextMenu.EnsureInstalled();
+                Application.Run(new TrayForm(ParseCommand(args)));
+            }
+        }
+
+        private static int ParseCommand(string[] args)
+        {
+            if (args == null || args.Length == 0) return 0;
+            string command = args[0].Trim().TrimStart('-', '/').ToLowerInvariant();
+            switch (command)
+            {
+                case "show":
+                case "显示":
+                    return WM_APP_SHOW;
+                case "hide":
+                case "隐藏":
+                    return WM_APP_HIDE;
+                case "toggle":
+                case "切换":
+                    return WM_APP_TOGGLE;
+                default:
+                    return 0;
             }
         }
 
         private static void ForwardCommandToRunningInstance(string[] args)
         {
-            if (args == null || args.Length == 0) return;
-            string command = args[0].Trim().TrimStart('-', '/').ToLowerInvariant();
-            int message;
-            switch (command)
-            {
-                case "show":
-                case "显示":
-                    message = WM_APP_SHOW;
-                    break;
-                case "hide":
-                case "隐藏":
-                    message = WM_APP_HIDE;
-                    break;
-                case "toggle":
-                case "切换":
-                    message = WM_APP_TOGGLE;
-                    break;
-                default:
-                    return;
-            }
+            int message = ParseCommand(args);
+            if (message == 0) return;
 
             IntPtr hwnd = Native.FindWindow(null, WindowTitle);
             if (hwnd != IntPtr.Zero)
             {
                 Native.PostMessage(hwnd, (uint)message, IntPtr.Zero, IntPtr.Zero);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 在桌面空白处右键菜单里加入 “桌面图标自动隐藏” 子菜单（写入 HKCU，无需管理员权限）。
+    /// </summary>
+    internal static class DesktopContextMenu
+    {
+        private const string ShellKeyPath = @"Software\Classes\DesktopBackground\Shell\AutoHideDesktopIcons";
+        private const string MenuText = "桌面图标自动隐藏";
+
+        public static void EnsureInstalled()
+        {
+            try
+            {
+                string exePath = Application.ExecutablePath;
+                using (RegistryKey root = Registry.CurrentUser.CreateSubKey(ShellKeyPath))
+                {
+                    if (root == null) return;
+
+                    root.SetValue("MUIVerb", MenuText, RegistryValueKind.String);
+                    root.SetValue("SubCommands", "", RegistryValueKind.String);
+                    root.SetValue("Icon", "\"" + exePath + "\",0", RegistryValueKind.String);
+
+                    using (RegistryKey showKey = root.CreateSubKey(@"shell\show"))
+                    {
+                        showKey.SetValue("MUIVerb", "显示桌面图标（取消隐藏）", RegistryValueKind.String);
+                        using (RegistryKey commandKey = showKey.CreateSubKey("command"))
+                        {
+                            commandKey.SetValue(null, "\"" + exePath + "\" show", RegistryValueKind.String);
+                        }
+                    }
+
+                    using (RegistryKey hideKey = root.CreateSubKey(@"shell\hide"))
+                    {
+                        hideKey.SetValue("MUIVerb", "隐藏桌面图标（恢复自动隐藏）", RegistryValueKind.String);
+                        using (RegistryKey commandKey = hideKey.CreateSubKey("command"))
+                        {
+                            commandKey.SetValue(null, "\"" + exePath + "\" hide", RegistryValueKind.String);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex);
             }
         }
     }
@@ -406,7 +456,7 @@ namespace AutoHideDesktopIcons
         private bool _userPaused;
         private bool _exiting;
 
-        public TrayForm()
+        public TrayForm(int initialCommand)
         {
             _taskbarCreatedMessage = Native.RegisterWindowMessage("TaskbarCreated");
 
@@ -477,7 +527,19 @@ namespace AutoHideDesktopIcons
             _timer.Start();
 
             UpdateTrayVisual();
-            GuardTick();
+
+            if (initialCommand == Program.WM_APP_SHOW || initialCommand == Program.WM_APP_TOGGLE)
+            {
+                UserShow();
+            }
+            else if (initialCommand == Program.WM_APP_HIDE)
+            {
+                UserHide();
+            }
+            else
+            {
+                GuardTick();
+            }
         }
 
         protected override void SetVisibleCore(bool value)
