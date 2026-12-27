@@ -74,12 +74,12 @@ namespace AutoHideDesktopIcons
     }
 
     /// <summary>
-    /// 在桌面空白处右键菜单里加入 “桌面图标自动隐藏” 子菜单（写入 HKCU，无需管理员权限）。
+    /// 在桌面空白处右键菜单里加入 “显示/隐藏桌面图标” 一键切换项（写入 HKCU，无需管理员权限）。
     /// </summary>
     internal static class DesktopContextMenu
     {
         private const string ShellKeyPath = @"Software\Classes\DesktopBackground\Shell\AutoHideDesktopIcons";
-        private const string MenuText = "桌面图标自动隐藏";
+        private const string MenuText = "显示/隐藏桌面图标（一键切换）";
 
         public static void EnsureInstalled()
         {
@@ -90,26 +90,17 @@ namespace AutoHideDesktopIcons
                 {
                     if (root == null) return;
 
+                    // 清理旧版二级菜单（shell\show、shell\hide、SubCommands），升级为一级菜单一键切换
+                    root.DeleteSubKeyTree("shell", false);
+                    root.DeleteValue("SubCommands", false);
+
+                    root.SetValue(null, MenuText, RegistryValueKind.String);
                     root.SetValue("MUIVerb", MenuText, RegistryValueKind.String);
-                    root.SetValue("SubCommands", "", RegistryValueKind.String);
                     root.SetValue("Icon", "\"" + exePath + "\",0", RegistryValueKind.String);
 
-                    using (RegistryKey showKey = root.CreateSubKey(@"shell\show"))
+                    using (RegistryKey commandKey = root.CreateSubKey("command"))
                     {
-                        showKey.SetValue("MUIVerb", "显示桌面图标（取消隐藏）", RegistryValueKind.String);
-                        using (RegistryKey commandKey = showKey.CreateSubKey("command"))
-                        {
-                            commandKey.SetValue(null, "\"" + exePath + "\" show", RegistryValueKind.String);
-                        }
-                    }
-
-                    using (RegistryKey hideKey = root.CreateSubKey(@"shell\hide"))
-                    {
-                        hideKey.SetValue("MUIVerb", "隐藏桌面图标（恢复自动隐藏）", RegistryValueKind.String);
-                        using (RegistryKey commandKey = hideKey.CreateSubKey("command"))
-                        {
-                            commandKey.SetValue(null, "\"" + exePath + "\" hide", RegistryValueKind.String);
-                        }
+                        commandKey.SetValue(null, "\"" + exePath + "\" toggle", RegistryValueKind.String);
                     }
                 }
             }
@@ -219,6 +210,13 @@ namespace AutoHideDesktopIcons
         {
             if (defView == IntPtr.Zero) return IntPtr.Zero;
             return Native.FindWindowEx(defView, IntPtr.Zero, "SysListView32", "FolderView");
+        }
+
+        public static bool IsVisible()
+        {
+            IntPtr defView = FindDefView();
+            IntPtr listView = FindListView(defView);
+            return listView != IntPtr.Zero && Native.IsWindowVisible(listView);
         }
 
         public static bool SetVisible(bool visible)
@@ -528,13 +526,17 @@ namespace AutoHideDesktopIcons
 
             UpdateTrayVisual();
 
-            if (initialCommand == Program.WM_APP_SHOW || initialCommand == Program.WM_APP_TOGGLE)
+            if (initialCommand == Program.WM_APP_SHOW)
             {
                 UserShow();
             }
             else if (initialCommand == Program.WM_APP_HIDE)
             {
                 UserHide();
+            }
+            else if (initialCommand == Program.WM_APP_TOGGLE)
+            {
+                if (DesktopIcons.IsVisible()) UserHide(); else UserShow();
             }
             else
             {
@@ -571,7 +573,7 @@ namespace AutoHideDesktopIcons
             }
             else if (m.Msg == Program.WM_APP_TOGGLE)
             {
-                if (_userPaused) UserHide(); else UserShow();
+                if (DesktopIcons.IsVisible()) UserHide(); else UserShow();
             }
 
             base.WndProc(ref m);
